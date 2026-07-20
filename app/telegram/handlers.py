@@ -1,0 +1,150 @@
+"""Telegram wiring (§7): long polling, update dedup, chunked replies,
+documents as documents."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from pathlib import Path
+
+from telegram import Update
+from telegram.constants import ChatAction
+from telegram.ext import ContextTypes
+
+from app.agent.loop import AgentSession
+from app.db.connection import db_path_from_env
+from app.db.shops import get_or_create_shop_for_chat
+from app.telegram.idempotency import mark_update_seen
+
+log = logging.getLogger("saudagar.telegram")
+
+TELEGRAM_LIMIT = 4096
+CHUNK_AT = 3900  # headroom under the hard limit
+
+_sessions: dict[int, AgentSession] = {}
+_sessions_lock = asyncio.Lock()
+
+
+def _owner_lock_ok(chat_id: int) -> bool:
+    owner = os.environ.get("SAUDAGAR_OWNER_CHAT_ID", "").strip()
+    return not owner or str(chat_id) == owner
+
+
+async def _get_session(chat_id: int) -> AgentSession:
+    async with _sessions_lock:
+        session = _sessions.get(chat_id)
+        if session is None:
+            db_path = db_path_from_env()
+            shop = await get_or_create_shop_for_chat(db_path, chat_id)
+            session = AgentSession(db_path, shop, chat_id)
+            _sessions[chat_id] = session
+        return session
+
+
+def chunk_text(text: str, limit: int = CHUNK_AT) -> list[str]:
+    """Split long replies at line boundaries so we never hit Telegram's cap."""
+    if len(text) <= limit:
+        return [text]
+    chunks, current = [], ""
+    for line in text.split("\n"):
+        while len(line) > limit:  # single monster line
+            chunks.append(line[:limit])
+            line = line[limit:]
+        if len(current) + len(line) + 1 > limit:
+            chunks.append(current)
+            current = line
+        else:
+            current = f"{current}\n{line}" if current else line
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+async def _keep_typing(bot, chat_id: int, stop: asyncio.Event) -> None:
+    """Telegram's typing indicator lasts ~5s; refresh it while the agent works."""
+    try:
+        while not stop.is_set():
+            await bot.send_chat_action(chat_id=chat_id, action=ChatAction.TYPING)
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=4.5)
+            except asyncio.TimeoutError:
+                pass
+    except Exception:
+        pass  # cosmetic only
+
+
+async def _send_reply(update: Update, reply: str, documents: list[str]) -> None:
+    for chunk in chunk_text(reply):
+        await update.effective_chat.send_message(chunk)
+    for doc_path in documents:
+        path = Path(doc_path)
+        if not path.exists():
+            log.error("generated document missing on disk: %s", doc_path)
+            continue
+        with path.open("rb") as fh:
+            await update.effective_chat.send_document(fh, filename=path.name)
+
+
+async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.message is None or not update.message.text:
+        return
+    chat_id = update.effective_chat.id
+    if not _owner_lock_ok(chat_id):
+        await update.effective_chat.send_message(
+            "This bot is locked to its shop owner's chat."
+        )
+        return
+    # Transport-level idempotency BEFORE doing anything (§6.5).
+    if not await mark_update_seen(db_path_from_env(), update.update_id):
+        log.info("duplicate update %s dropped", update.update_id)
+        return
+
+    session = await _get_session(chat_id)
+    stop_typing = asyncio.Event()
+    typing_task = asyncio.create_task(_keep_typing(context.bot, chat_id, stop_typing))
+    try:
+        reply, documents = await session.handle_message(update.message.text)
+        await _send_reply(update, reply, documents)
+    except Exception:
+        log.exception("agent turn failed for chat %s", chat_id)
+        await update.effective_chat.send_message(
+            "Kuch gadbad ho gayi — something broke on my side. Your books are safe "
+            "(nothing half-finishes). Please try that again."
+        )
+    finally:
+        stop_typing.set()
+        await typing_task
+
+
+async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat_id = update.effective_chat.id
+    if not _owner_lock_ok(chat_id):
+        return
+    if not await mark_update_seen(db_path_from_env(), update.update_id):
+        return
+    session = await _get_session(chat_id)
+    await update.effective_chat.send_message(
+        f"Namaste! Saudagar here — running the books for {session.shop['name']}.\n\n"
+        "Talk to me normally:\n"
+        "• \"50 packets of Maggi came in, cost ₹12, MRP ₹14\"\n"
+        "• \"Bill 2 atta and a butter for Ramesh, on khata\"\n"
+        "• \"How much sugar is left?\" · \"Send me that bill as a PDF\"\n"
+        "• \"Make this week's analysis deck\"\n\n"
+        "/new starts a fresh conversation (your stock, khata and preferences "
+        "are permanent — they survive it)."
+    )
+
+
+async def cmd_new(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat_id = update.effective_chat.id
+    if not _owner_lock_ok(chat_id):
+        return
+    if not await mark_update_seen(db_path_from_env(), update.update_id):
+        return
+    session = await _get_session(chat_id)
+    await session.reset()
+    await update.effective_chat.send_message(
+        "Fresh chat. (Stock, bills, khata and your standing preferences are all "
+        "still exactly where you left them.)"
+    )
