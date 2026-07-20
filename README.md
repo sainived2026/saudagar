@@ -4,7 +4,8 @@
 store's books — stock, GST billing, khata credit, analytics, invoices and
 decks — entirely from a Telegram chat.*
 
-**Live bot:** `@SaudagarKiranaBot` *(handle confirmed at deploy — see Deployment)*
+**Bot handle:** [@Test_Saudagar_Bot](https://t.me/Test_Saudagar_Bot) — currently
+run from the repo (`python -m app.main`); one-command cloud deploy below.
 
 ---
 
@@ -161,7 +162,8 @@ python -m scripts.seed_demo_data                  # optional demo catalog (after
 
 Node.js 18+ must be on PATH (the Agent SDK ships the Claude Code CLI as its
 runtime). Tests: `python -m pytest -q` (45 tests, no API key needed).
-Full live checklist (§11) against the real agent: `python -m scripts.checklist_run`.
+Full live checklist (§11) against the real agent: `python -m scripts.checklist_run`
+— last run: **10/10 rows passed** (transcript verifiable by re-running).
 
 ## Deployment
 
