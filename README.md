@@ -4,8 +4,8 @@
 store's books — stock, GST billing, khata credit, analytics, invoices and
 decks — entirely from a Telegram chat.*
 
-**Bot handle:** [@Test_Saudagar_Bot](https://t.me/Test_Saudagar_Bot) — currently
-run from the repo (`python -m app.main`); one-command cloud deploy below.
+**Live bot:** [@SaudagarKiranaBot](https://t.me/SaudagarKiranaBot) — deployed as
+an always-on Railway worker (see Deployment).
 
 ---
 
