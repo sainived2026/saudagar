@@ -38,10 +38,10 @@ Telegram update ─→ update_id dedup (transport idempotency)
                 ─→ per-chat AgentSession (Claude Agent SDK client)
                      system prompt = base + shop identity + today's date
                                    + ALL durable preferences from shop_memory
-                     model ⇄ 28 typed tools (in-process MCP server,
+                     model ⇄ 31 typed tools (in-process MCP server,
                              scoped to this shop; each tool = 1 DB transaction)
-                ─→ final reply chunked to Telegram (+ send_document for
-                   any PDF/PPTX the documents tools produced this turn)
+                ─→ reply sanitized to plain text + chunked to Telegram
+                   (+ send_document for any PDF/PPTX produced this turn)
 ```
 
 One owner message can chain many tool calls ("receive 50 Maggi and tell me
@@ -181,7 +181,7 @@ python -m scripts.seed_demo_data                  # optional demo catalog (after
 ```
 
 Node.js 18+ must be on PATH (the Agent SDK ships the Claude Code CLI as its
-runtime). Tests: `python -m pytest -q` (45 tests, no API key needed).
+runtime). Tests: `python -m pytest -q` (62 tests, no API key needed).
 Full live checklist (§11) against the real agent: `python -m scripts.checklist_run`
 — last run: **10/10 rows passed** (transcript verifiable by re-running).
 

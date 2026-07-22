@@ -8,7 +8,7 @@ This document merges the **voiceover script** (for ElevenLabs generation) and th
 
 - **Target Duration:** 4 minutes 30 seconds (Max limit: 5 minutes)
 - **Target Voice Profile:** ElevenLabs — Style: *Confident, warm, measured pace (~145 wpm), professional product walkthrough*
-- **Screen Recording:** Telegram Desktop (@Test_Saudagar_Bot), window zoomed (`Ctrl` + `=` twice)
+- **Screen Recording:** Telegram Desktop (@SaudagarKiranaBot), window zoomed (`Ctrl` + `=` twice)
 - **Pre-requisites:**
   1. Fresh DB instance (`python -m app.main`)
   2. Send `/start` to initialize chat
