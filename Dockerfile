@@ -20,6 +20,10 @@ COPY pytest.ini .
 # SQLite + generated documents live on this path — mount a volume here so the
 # books survive redeploys (Railway: volume at /srv/saudagar/var).
 ENV SAUDAGAR_DB=/srv/saudagar/var/saudagar.db
+# The container runs as root (Railway volumes are root-owned); Claude Code
+# refuses --dangerously-skip-permissions as root unless it knows it's in a
+# sandboxed container. This flag is that signal.
+ENV IS_SANDBOX=1
 RUN mkdir -p /srv/saudagar/var
 
 CMD ["python", "-m", "app.main"]
