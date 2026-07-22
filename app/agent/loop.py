@@ -161,6 +161,16 @@ def build_saudagar_tools(ctx: ToolContext) -> list[Any]:
         return await inventory.get_stock_level(db, shop_id, args["product_ref"])
 
     @register(
+        "list_catalog",
+        "The complete product catalog — every SKU with unit, GST slab, MRP, and "
+        "current stock. Use for 'what products do we have' / 'show the catalog' "
+        "and to ground yourself before suggesting items.",
+        _obj_schema({}, []),
+    )
+    async def _catalog(args):
+        return await inventory.list_catalog(db, shop_id)
+
+    @register(
         "list_low_stock",
         "Everything at or below its reorder level — for 'what's running low' and "
         "reorder planning.",

@@ -57,7 +57,7 @@ briefing a new hire (the model routes entirely off them).
 
 | Skill | Tools | Notes |
 |---|---|---|
-| inventory | `resolve_product`, `add_or_update_product`, `receive_stock`, `get_stock_level`, `list_low_stock`, `adjust_stock` | `resolve_product` returns `ambiguous` + candidates — the agent asks, never guesses. `adjust_stock` exists because deleting stock rows is refused by design. |
+| inventory | `resolve_product`, `add_or_update_product`, `receive_stock`, `get_stock_level`, `list_catalog`, `list_low_stock`, `adjust_stock` | `resolve_product` returns `ambiguous` + candidates — the agent asks, never guesses. `adjust_stock` exists because deleting stock rows is refused by design. |
 | billing | `start_draft_bill`, `add_item_to_draft`, `edit_item_in_draft`, `remove_item_from_draft`, `view_draft_bill`, `get_open_draft_bill`, `set_payment_mode`, `finalize_bill`, `cancel_draft_bill`, `get_bill` | Draft = the multi-turn cart. `finalize_bill` is the only code path that touches stock. |
 | khata | `create_khata_customer`, `charge_to_khata`, `record_khata_payment`, `get_khata_balance`, `list_khata_customers_with_balance` | Append-only ledger; balance is always `SUM(amount)`. |
 | analytics | `get_daily_close`, `get_sales_summary`, `get_gst_collected` | IST-aware date windows over immutable bill snapshots. |

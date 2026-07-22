@@ -269,6 +269,17 @@ async def get_stock_level(db_path: str, shop_id: str, product_ref: str) -> dict[
     }
 
 
+async def list_catalog(db_path: str, shop_id: str) -> dict[str, Any]:
+    """The full product catalog with prices and stock, alphabetical."""
+    async with open_db(db_path) as conn:
+        cur = await conn.execute(
+            "SELECT * FROM products WHERE shop_id = ? ORDER BY name COLLATE NOCASE",
+            (shop_id,),
+        )
+        rows = await cur.fetchall()
+    return {"products": [_product_dict(r) for r in rows], "count": len(rows)}
+
+
 async def list_low_stock(db_path: str, shop_id: str) -> dict[str, Any]:
     """Everything at/below its reorder level."""
     async with open_db(db_path) as conn:
