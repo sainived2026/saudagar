@@ -1,0 +1,262 @@
+1
+00:00:00,000 --> 00:00:00,707
+Hey everyone.
+
+2
+00:00:00,707 --> 00:00:04,891
+This is Saudagar - an agentic operations
+assistant that runs an entire Indian
+
+3
+00:00:04,891 --> 00:00:08,804
+kirana store from a Telegram chat. No web
+app, no admin panel, no forms.
+
+4
+00:00:08,804 --> 00:00:10,435
+Built on the Claude Agent SDK,
+
+5
+00:00:10,435 --> 00:00:14,565
+the model orchestrates typed tools that
+manage the store's books: inventory,
+
+6
+00:00:14,565 --> 00:00:18,098
+GST billing, customer credit, analytics,
+and document generation.
+
+7
+00:00:18,098 --> 00:00:20,870
+There is no intent router anywhere in the
+codebase.
+
+8
+00:00:20,870 --> 00:00:25,000
+Let me show you a full day of shop
+operations, in plain shopkeeper language.
+
+9
+00:00:25,000 --> 00:00:26,626
+First, goods arrive.
+
+10
+00:00:26,626 --> 00:00:32,967
+I'll record stock the way a real owner
+speaks: fifty packets of Maggi came in,
+
+11
+00:00:32,967 --> 00:00:35,650
+cost twelve rupees, MRP fourteen.
+
+12
+00:00:35,650 --> 00:00:39,797
+The agent resolves the product against
+the catalog,
+
+13
+00:00:39,797 --> 00:00:42,724
+appends an auditable stock movement,
+
+14
+00:00:42,724 --> 00:00:46,870
+and bumps the count - all grounded in the
+database.
+
+15
+00:00:46,870 --> 00:00:52,154
+Every price, GST slab, and stock number
+comes from a tool result,
+
+16
+00:00:52,154 --> 00:00:55,000
+never from the model's imagination.
+
+17
+00:00:55,000 --> 00:00:58,233
+Now a customer arrives at the counter.
+
+18
+00:00:58,233 --> 00:01:02,826
+I'll start a bill with four Maggi and two
+Amul Butter.
+
+19
+00:01:02,826 --> 00:01:09,631
+The bill builds as an unfinalized draft -
+a cart - so nothing touches stock yet.
+
+20
+00:01:09,631 --> 00:01:16,011
+Here's what separates an agent from a
+form: the customer changes their mind
+
+21
+00:01:16,011 --> 00:01:19,839
+mid-bill. Drop the butter, make it six
+Maggi.
+
+22
+00:01:19,839 --> 00:01:24,943
+The agent edits the open draft and shows
+an updated preview.
+
+23
+00:01:24,943 --> 00:01:27,155
+When I say close it, cash,
+
+24
+00:01:27,155 --> 00:01:32,854
+the finalize runs as a single atomic
+transaction: stock decrements,
+
+25
+00:01:32,854 --> 00:01:40,000
+a sequential invoice number is assigned,
+and the GST split is computed to the paisa.
+
+26
+00:01:40,000 --> 00:01:41,844
+Let's try to break it.
+
+27
+00:01:41,844 --> 00:01:47,542
+The store has eight packets of Surf
+Excel, and I'll ask to bill ten.
+
+28
+00:01:47,542 --> 00:01:51,061
+The tool layer - not the prompt - refuses,
+
+29
+00:01:51,061 --> 00:01:57,346
+and reports the exact shortfall so I can
+fix the whole bill in one message.
+
+30
+00:01:57,346 --> 00:02:03,966
+Stock can never go negative here, even
+with concurrent bills racing each other.
+
+31
+00:02:03,966 --> 00:02:10,000
+That's enforced with a database write
+lock and proven in the test suite.
+
+32
+00:02:10,000 --> 00:02:16,438
+Khata is the heart of a kirana store -
+buy now, settle later.
+
+33
+00:02:16,438 --> 00:02:20,871
+Put five hundred rupees on Ramesh's khata.
+
+34
+00:02:20,871 --> 00:02:25,409
+Notice: Ramesh doesn't have an account
+yet,
+
+35
+00:02:25,409 --> 00:02:31,636
+so the agent refuses to guess and asks
+before creating one.
+
+36
+00:02:31,636 --> 00:02:40,396
+Once I confirm, it opens the account. Now
+Ramesh pays three hundred. Balance check?
+
+37
+00:02:40,396 --> 00:02:47,045
+Exactly two hundred rupees outstanding -
+an append-only ledger,
+
+38
+00:02:47,045 --> 00:02:50,000
+so every paisa is traceable.
+
+39
+00:02:50,000 --> 00:02:52,641
+Now the document artifacts.
+
+40
+00:02:52,641 --> 00:03:00,272
+Send me that bill as a PDF - and a real
+GST-compliant tax invoice lands in the
+
+41
+00:03:00,272 --> 00:03:06,728
+chat: HSN codes, CGST and SGST split per
+line, explicit round-off,
+
+42
+00:03:06,728 --> 00:03:12,989
+sequential invoice number. Next: make
+this week's analysis deck.
+
+43
+00:03:12,989 --> 00:03:18,663
+The agent queries live sales, tax, stock,
+and credit data,
+
+44
+00:03:18,663 --> 00:03:26,293
+reasons over the numbers, and generates
+an eight-slide PowerPoint with native,
+
+45
+00:03:26,293 --> 00:03:33,043
+editable charts - including insights
+written from the actual figures,
+
+46
+00:03:33,043 --> 00:03:35,000
+not template filler.
+
+47
+00:03:35,000 --> 00:03:38,329
+Finally, the durable memory test.
+
+48
+00:03:38,329 --> 00:03:45,893
+I'll state a standing preference: always
+assume UPI unless I say otherwise.
+
+49
+00:03:45,893 --> 00:03:51,340
+Now I wipe the conversation with the
+new-chat command.
+
+50
+00:03:51,340 --> 00:03:59,813
+The context window is gone - but the
+preference lives in the database, not the chat.
+
+51
+00:03:59,813 --> 00:04:05,965
+I bill two Parle-G and say close it, and
+it finalizes as UPI.
+
+52
+00:04:05,965 --> 00:04:10,000
+The store remembers how its owner works.
+
+53
+00:04:10,000 --> 00:04:16,868
+Everything you just watched is enforced
+at the data layer: oversell guards,
+
+54
+00:04:16,868 --> 00:04:20,623
+GST rounding, business-level idempotency,
+
+55
+00:04:20,623 --> 00:04:27,949
+and concurrency safety - backed by
+sixty-two automated tests and a full scripted
+
+56
+00:04:27,949 --> 00:04:35,000
+checklist run. Saudagar - where the chat
+is the product. Thanks for watching.

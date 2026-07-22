@@ -12,3 +12,10 @@ var/
 dist/
 build/
 *.egg-info/
+
+# Assignment brief / internal planning docs live in the parent folder — not
+# part of the public deliverable.
+docs/Bigmantra_Hiring_Task.docx
+docs/Saudagar_Build_Prompt.md
+docs/Saudagar_Design.md
+/VIDEO_SCRIPT.md

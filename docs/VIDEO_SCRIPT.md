@@ -118,7 +118,12 @@ This document merges the **voiceover script** (for ElevenLabs generation) and th
 1. **Audio Laydown:** Drop ElevenLabs MP3 clips (`VO-1` to `VO-8`) onto the audio track in your video editor (CapCut, DaVinci, or Clipchamp).
 2. **Trim Latency Gaps:** Cut out any waiting periods between typing a message and receiving the Telegram response so the video moves quickly.
 3. **Pacing:** Align each voiceover clip with the corresponding action on screen.
-4. **Export Settings:**
+4. **Captions:** A ready-made subtitle file synced to this voiceover is in
+   `docs/Saudagar_captions.srt` (regenerate with `python -m scripts.make_captions`).
+   Drag it onto the timeline in CapCut/Clipchamp/Premiere, or upload it
+   alongside the video on YouTube — nudge the track ±0.5s to line up with your
+   actual audio. Style tip: bottom-centre, bold, semi-transparent black box.
+5. **Export Settings:**
    - **Resolution:** 1080p (1920x1080)
    - **Framerate:** 30 fps or 60 fps
    - **Format:** MP4 (H.264 / AAC)
