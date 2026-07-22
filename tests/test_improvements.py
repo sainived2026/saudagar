@@ -84,11 +84,18 @@ async def test_khata_aging_skips_settled_customers(db):
 
 async def test_sales_summary_daily_series_still_correct(db):
     """The N-connection refactor must not change the per-day numbers."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
     await seed_product(db, "Maggi Noodles 70g", mrp=14, cost=12, gst=12, qty=100)
     d = await make_draft_with(db, [("Maggi Noodles 70g", 6)])
     r = await billing.finalize_bill(db, SHOP_ID, d, f"finalize:{d}")
-    summary = await analytics.get_sales_summary(
-        db, SHOP_ID, r["created_at"][:10], r["created_at"][:10])
+    # Query by the bill's SHOP-LOCAL date (created_at is UTC); analytics buckets
+    # by local date, so slicing the UTC string would be off near the IST/UTC
+    # midnight boundary.
+    local_date = (datetime.fromisoformat(r["created_at"])
+                  .astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat())
+    summary = await analytics.get_sales_summary(db, SHOP_ID, local_date, local_date)
     assert len(summary["daily_revenue"]) == 1
     assert summary["daily_revenue"][0]["bills"] == 1
     assert summary["daily_revenue"][0]["revenue"] == r["grand_total"]
