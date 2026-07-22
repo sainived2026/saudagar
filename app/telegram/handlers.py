@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import time
 from pathlib import Path
 
@@ -72,6 +73,36 @@ async def _get_session(chat_id: int) -> AgentSession:
         return session
 
 
+def to_plain_text(text: str) -> str:
+    """Strip Markdown so replies read cleanly in Telegram (sent as plain text).
+
+    Belt-and-suspenders with the system prompt: even if the model emits **bold**,
+    headings, backticks, tables, or links, the owner never sees raw * / # / `
+    clutter. Bullet markers are normalised to a tidy dot."""
+    # code fences / inline backticks
+    text = re.sub(r"```[a-zA-Z]*\n?", "", text)
+    text = text.replace("`", "")
+    # headings:  ## Foo  ->  Foo
+    text = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", text)
+    # bold / italic
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text, flags=re.S)
+    text = re.sub(r"__(.+?)__", r"\1", text, flags=re.S)
+    text = re.sub(r"(?<!\w)\*(.+?)\*(?!\w)", r"\1", text, flags=re.S)
+    text = re.sub(r"(?<!\w)_(.+?)_(?!\w)", r"\1", text, flags=re.S)
+    text = text.replace("**", "").replace("__", "")
+    # links [label](url) -> label (url)
+    text = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1 (\2)", text)
+    # markdown table separator rows like |---|:--:|
+    text = re.sub(r"(?m)^\s*\|?[\s:|+-]*\|[\s:|+-]*\|?\s*$", "", text)
+    # trim outer pipes on remaining table rows:  | a | b | -> a | b
+    text = re.sub(r"(?m)^\s*\|\s?(.*?)\s?\|\s*$", r"\1", text)
+    # tidy bullet markers
+    text = re.sub(r"(?m)^(\s*)[-*]\s+", r"\1• ", text)
+    # collapse 3+ blank lines
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
 def chunk_text(text: str, limit: int = CHUNK_AT) -> list[str]:
     """Split long replies at line boundaries so we never hit Telegram's cap."""
     if len(text) <= limit:
@@ -105,7 +136,7 @@ async def _keep_typing(bot, chat_id: int, stop: asyncio.Event) -> None:
 
 
 async def _send_reply(update: Update, reply: str, documents: list[str]) -> None:
-    for chunk in chunk_text(reply):
+    for chunk in chunk_text(to_plain_text(reply)):
         await update.effective_chat.send_message(chunk)
     for doc_path in documents:
         path = Path(doc_path)
