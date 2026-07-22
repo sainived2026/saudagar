@@ -390,6 +390,30 @@ def build_saudagar_tools(ctx: ToolContext) -> list[Any]:
         return await analytics.get_gst_collected(db, shop_id, args["start_date"],
                                                  args["end_date"])
 
+    @register(
+        "get_reorder_recommendations",
+        "Predict what to reorder from recent sales velocity (read-only). For "
+        "'what should I restock' / 'what's running out soon'. Returns, per "
+        "at-risk SKU: daily sell-rate, days of stock left, a suggested order "
+        "quantity and its cost. days_ahead is the horizon (default 7).",
+        _obj_schema({"days_ahead": {"type": "integer"}}, []),
+    )
+    async def _reorder(args):
+        return await analytics.get_reorder_recommendations(
+            db, shop_id, int(args.get("days_ahead", 7))
+        )
+
+    @register(
+        "get_khata_aging",
+        "Age the outstanding credit — how long each customer's oldest "
+        "unsettled charge has stood (FIFO), bucketed 0-15 / 16-30 / 31+ days. "
+        "For 'who owes me the longest' and to decide who to remind. Set "
+        "min_days to only show balances older than N days.",
+        _obj_schema({"min_days": {"type": "integer"}}, []),
+    )
+    async def _aging(args):
+        return await khata.get_khata_aging(db, shop_id, int(args.get("min_days", 0)))
+
     # ------------------------------------------------------------- documents
     @register(
         "generate_invoice_pdf",

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from pathlib import Path
 
 from telegram import Update
@@ -23,7 +24,14 @@ TELEGRAM_LIMIT = 4096
 CHUNK_AT = 3900  # headroom under the hard limit
 
 _sessions: dict[int, AgentSession] = {}
+_session_seen: dict[int, float] = {}  # chat_id -> last-activity monotonic time
 _sessions_lock = asyncio.Lock()
+
+# Evict idle sessions so long-lived deployments don't accumulate agent
+# subprocesses/RAM. Each session holds a Claude CLI subprocess, so the cap and
+# idle window matter more for handles than for memory.
+SESSION_IDLE_TIMEOUT = float(os.environ.get("SAUDAGAR_SESSION_IDLE_S", "3600"))
+SESSION_MAX = int(os.environ.get("SAUDAGAR_SESSION_MAX", "200"))
 
 
 def _owner_lock_ok(chat_id: int) -> bool:
@@ -31,14 +39,36 @@ def _owner_lock_ok(chat_id: int) -> bool:
     return not owner or str(chat_id) == owner
 
 
+async def _evict_stale_locked(now: float) -> None:
+    """Called while holding _sessions_lock. Drop idle sessions, and if still
+    over the cap, the least-recently-used ones."""
+    stale = [cid for cid, seen in _session_seen.items()
+             if now - seen > SESSION_IDLE_TIMEOUT and cid in _sessions]
+    if len(_sessions) - len(stale) > SESSION_MAX:
+        alive = sorted((c for c in _sessions if c not in stale),
+                       key=lambda c: _session_seen.get(c, 0))
+        stale += alive[: len(_sessions) - len(stale) - SESSION_MAX]
+    for cid in stale:
+        session = _sessions.pop(cid, None)
+        _session_seen.pop(cid, None)
+        if session is not None:
+            try:
+                await session.close()
+            except Exception:
+                log.warning("closing idle session %s failed", cid, exc_info=True)
+
+
 async def _get_session(chat_id: int) -> AgentSession:
     async with _sessions_lock:
+        now = time.monotonic()
+        await _evict_stale_locked(now)
         session = _sessions.get(chat_id)
         if session is None:
             db_path = db_path_from_env()
             shop = await get_or_create_shop_for_chat(db_path, chat_id)
             session = AgentSession(db_path, shop, chat_id)
             _sessions[chat_id] = session
+        _session_seen[chat_id] = now
         return session
 
 

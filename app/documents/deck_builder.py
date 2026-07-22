@@ -137,6 +137,11 @@ def build_analysis_deck(
     _add_title(slide, "Top Items")
     by_rev = summary["top_items_by_revenue"][:5]
     by_units = summary["top_items_by_units"][:5]
+    if not by_rev and not by_units:
+        note = slide.shapes.add_textbox(Inches(0.7), Inches(3.0), Inches(8.6), Inches(1.0))
+        note.text_frame.text = "No sales recorded in this period."
+        note.text_frame.paragraphs[0].font.size = Pt(18)
+        note.text_frame.paragraphs[0].font.color.rgb = _MUTED
     if by_rev:
         data = CategoryChartData()
         data.categories = [i["product_name"] for i in by_rev]

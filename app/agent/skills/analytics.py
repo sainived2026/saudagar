@@ -119,26 +119,94 @@ async def get_sales_summary(
     lo, hi = _utc_range(start, end)
     stats = await _range_stats(db_path, shop_id, lo, hi)
 
-    # Per-day revenue series for trend context.
-    daily = []
-    day = start
-    while day <= end:
-        dlo, dhi = _utc_range(day, day)
-        async with open_db(db_path) as conn:
-            cur = await conn.execute(
-                """SELECT COALESCE(SUM(grand_total), 0) AS revenue, COUNT(*) AS bills
-                   FROM bills WHERE shop_id = ? AND created_at >= ? AND created_at < ?""",
-                (shop_id, dlo, dhi),
-            )
-            row = await cur.fetchone()
-        daily.append({"date": day.isoformat(), "revenue": round(row["revenue"], 2),
-                      "bills": row["bills"]})
-        day += timedelta(days=1)
+    # Per-day revenue series for trend context. Fetch every bill in the range
+    # once and bucket by shop-local date in Python — one connection, one query,
+    # instead of reopening the DB per day (which for a quarterly range was N
+    # connection setups).
+    tz = _tz()
+    daily_map = {(start + timedelta(days=i)).isoformat(): [0.0, 0]
+                 for i in range((end - start).days + 1)}
+    async with open_db(db_path) as conn:
+        cur = await conn.execute(
+            """SELECT created_at, grand_total FROM bills
+               WHERE shop_id = ? AND created_at >= ? AND created_at < ?""",
+            (shop_id, lo, hi),
+        )
+        for r in await cur.fetchall():
+            local_day = datetime.fromisoformat(r["created_at"]).astimezone(tz).date().isoformat()
+            if local_day in daily_map:
+                daily_map[local_day][0] += r["grand_total"]
+                daily_map[local_day][1] += 1
+    daily = [{"date": d, "revenue": round(rev, 2), "bills": n}
+             for d, (rev, n) in daily_map.items()]
 
     stats["start_date"] = start.isoformat()
     stats["end_date"] = end.isoformat()
     stats["daily_revenue"] = daily
     return stats
+
+
+async def get_reorder_recommendations(
+    db_path: str, shop_id: str, days_ahead: int = 7, window_days: int = 30
+) -> dict[str, Any]:
+    """Reorder suggestions from recent sales velocity (read-only).
+
+    For each SKU: velocity = units sold over the last `window_days` ÷ window;
+    days_of_stock = qty_on_hand ÷ velocity. Flags items predicted to run out
+    within `days_ahead` (or already at/below reorder level), and suggests an
+    order quantity to cover the next `window_days` above the reorder level.
+    """
+    if days_ahead <= 0 or window_days <= 0:
+        raise ValidationError("days_ahead and window_days must be > 0.")
+    tz = _tz()
+    now = datetime.now(tz)
+    since = (now - timedelta(days=window_days)).astimezone(timezone.utc).isoformat(timespec="seconds")
+    async with open_db(db_path) as conn:
+        cur = await conn.execute(
+            """SELECT p.id, p.name, p.unit, p.qty_on_hand, p.reorder_level, p.cost_price,
+                      COALESCE(-SUM(CASE WHEN sm.reason='bill_finalize' AND sm.created_at >= ?
+                               THEN sm.delta ELSE 0 END), 0) AS sold
+               FROM products p
+               LEFT JOIN stock_movements sm ON sm.product_id = p.id
+               WHERE p.shop_id = ?
+               GROUP BY p.id ORDER BY p.name COLLATE NOCASE""",
+            (since, shop_id),
+        )
+        rows = await cur.fetchall()
+
+    recs = []
+    for r in rows:
+        sold = float(r["sold"])
+        qty = float(r["qty_on_hand"])
+        reorder = float(r["reorder_level"])
+        velocity = sold / window_days  # units/day
+        if velocity > 0:
+            days_left = qty / velocity
+        else:
+            days_left = float("inf")
+        needs = (velocity > 0 and days_left <= days_ahead) or qty <= reorder
+        if not needs:
+            continue
+        # Cover the next window above the reorder cushion.
+        target = velocity * window_days + reorder
+        suggested = max(0.0, round(target - qty, 2))
+        recs.append({
+            "name": r["name"], "unit": r["unit"],
+            "qty_on_hand": qty, "reorder_level": reorder,
+            "units_sold_window": round(sold, 3),
+            "daily_velocity": round(velocity, 3),
+            "days_of_stock_left": (round(days_left, 1) if days_left != float("inf") else None),
+            "suggested_order_qty": suggested,
+            "est_cost": round(suggested * float(r["cost_price"]), 2),
+        })
+    recs.sort(key=lambda x: (x["days_of_stock_left"] is None, x["days_of_stock_left"] or 0))
+    return {
+        "window_days": window_days,
+        "days_ahead": days_ahead,
+        "recommendations": recs,
+        "count": len(recs),
+        "est_total_reorder_cost": round(sum(x["est_cost"] for x in recs), 2),
+    }
 
 
 async def get_gst_collected(

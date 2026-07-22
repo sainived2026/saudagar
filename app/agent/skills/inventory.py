@@ -22,13 +22,17 @@ from app.db.connection import immediate, new_id, open_db, utc_now_iso
 
 ALLOWED_UNITS = ("kg", "g", "l", "ml", "packet", "dozen", "piece")
 
-# Unit-ish filler words stripped from free text before fuzzy matching, so
-# "2 packets of maggi" resolves the same as "maggi".
-_STOPWORDS = {
-    "packet", "packets", "pack", "packs", "pkt", "of", "the", "a", "an",
-    "kg", "kgs", "g", "gm", "gms", "gram", "grams", "l", "ltr", "litre",
-    "liter", "ml", "piece", "pieces", "pcs", "pc", "dozen", "x",
+# Pure filler — always dropped from a product query.
+_FILLER = {"of", "the", "a", "an", "x"}
+
+# Unit words — dropped ONLY when they follow a quantity ("2 packets" → unit),
+# never when standalone, so a brand letter like the "G" in "Parle G" survives.
+_UNIT_WORDS = {
+    "packet", "packets", "pack", "packs", "pkt", "kg", "kgs", "g", "gm", "gms",
+    "gram", "grams", "l", "ltr", "litre", "liter", "ml", "piece", "pieces",
+    "pcs", "pc", "dozen",
 }
+_NUM_RE = re.compile(r"^\d+(\.\d+)?$")
 
 
 def D(value: Any) -> Decimal:
@@ -58,10 +62,26 @@ def _normalize(text: str) -> str:
 
 
 def _query_tokens(text: str) -> list[str]:
-    tokens = [t for t in _normalize(text).split() if t not in _STOPWORDS]
-    # drop bare quantities like "2" but keep pack-size tokens like "5kg"
-    tokens = [t for t in tokens if not t.isdigit()]
-    return tokens or _normalize(text).split()
+    """Meaningful tokens for matching. Drops filler and bare quantities, and
+    drops a unit word only when it directly follows a number ("2 packets" →
+    the unit is noise) — a standalone unit-looking token is kept, so the "G"
+    in "Parle G" is treated as a brand token, not grams."""
+    raw = _normalize(text).split()
+    out: list[str] = []
+    prev_num = False
+    for tok in raw:
+        if _NUM_RE.match(tok):          # bare quantity like "2" or "1.5"
+            prev_num = True
+            continue
+        if tok in _FILLER:
+            prev_num = False
+            continue
+        if tok in _UNIT_WORDS and prev_num:   # unit right after a quantity
+            prev_num = False
+            continue
+        out.append(tok)                 # keep everything else (incl. "5kg", "g")
+        prev_num = False
+    return out or raw
 
 
 def _score(query: str, row) -> float:

@@ -8,8 +8,11 @@ unless the owner explicitly confirmed (allow_overpayment=True).
 
 from __future__ import annotations
 
+import os
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.agent.errors import OverpaymentError, UnknownKhataCustomerError, ValidationError
 from app.agent.skills.inventory import D
@@ -170,4 +173,67 @@ async def list_khata_customers_with_balance(db_path: str, shop_id: str) -> dict[
     return {
         "customers": customers,
         "total_outstanding": float(sum(D(c["balance"]) for c in customers if c["balance"] > 0)),
+    }
+
+
+def _tz() -> ZoneInfo:
+    return ZoneInfo(os.environ.get("SAUDAGAR_TZ", "Asia/Kolkata"))
+
+
+async def get_khata_aging(db_path: str, shop_id: str, min_days: int = 0) -> dict[str, Any]:
+    """Outstanding credit aged by how long each customer's oldest unsettled
+    charge has stood (read-only). 'age' is days since the earliest charge that
+    the running payments haven't yet covered (FIFO settlement). Buckets:
+    0-15 / 16-30 / 31+ days. Only customers with a positive balance and age
+    >= min_days are returned, oldest first — the basis for reminders."""
+    now = datetime.now(_tz())
+    async with open_db(db_path) as conn:
+        cur = await conn.execute(
+            """SELECT c.id, c.name FROM khata_customers c WHERE c.shop_id = ?""",
+            (shop_id,),
+        )
+        customers = await cur.fetchall()
+        out = []
+        for c in customers:
+            cur = await conn.execute(
+                """SELECT amount, created_at FROM khata_ledger
+                   WHERE customer_id = ? ORDER BY created_at ASC, rowid ASC""",
+                (c["id"],),
+            )
+            entries = await cur.fetchall()
+            balance = sum((D(e["amount"]) for e in entries), Decimal("0"))
+            if balance <= 0:
+                continue
+            # FIFO: payments (negative) settle the oldest charges first; the
+            # oldest still-unsettled charge sets the age.
+            payment_pool = sum((-D(e["amount"]) for e in entries if D(e["amount"]) < 0),
+                               Decimal("0"))
+            oldest_unsettled = None
+            for e in entries:
+                amt = D(e["amount"])
+                if amt <= 0:
+                    continue
+                if payment_pool >= amt:
+                    payment_pool -= amt
+                    continue
+                oldest_unsettled = e["created_at"]
+                break
+            if oldest_unsettled is None:
+                oldest_unsettled = entries[-1]["created_at"]
+            age = (now - datetime.fromisoformat(oldest_unsettled).astimezone(_tz())).days
+            if age < min_days:
+                continue
+            bucket = "0-15" if age <= 15 else ("16-30" if age <= 30 else "31+")
+            out.append({"customer_name": c["name"], "balance": float(balance),
+                        "oldest_unsettled_days": age, "bucket": bucket})
+    out.sort(key=lambda x: -x["oldest_unsettled_days"])
+    totals = {"0-15": 0.0, "16-30": 0.0, "31+": 0.0}
+    for x in out:
+        totals[x["bucket"]] += x["balance"]
+    return {
+        "as_of": now.date().isoformat(),
+        "min_days": min_days,
+        "customers": out,
+        "bucket_totals": {k: round(v, 2) for k, v in totals.items()},
+        "total_outstanding": round(sum(x["balance"] for x in out), 2),
     }

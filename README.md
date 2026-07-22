@@ -60,7 +60,8 @@ briefing a new hire (the model routes entirely off them).
 | inventory | `resolve_product`, `add_or_update_product`, `receive_stock`, `get_stock_level`, `list_catalog`, `list_low_stock`, `adjust_stock` | `resolve_product` returns `ambiguous` + candidates — the agent asks, never guesses. `adjust_stock` exists because deleting stock rows is refused by design. |
 | billing | `start_draft_bill`, `add_item_to_draft`, `edit_item_in_draft`, `remove_item_from_draft`, `view_draft_bill`, `get_open_draft_bill`, `set_payment_mode`, `finalize_bill`, `cancel_draft_bill`, `get_bill` | Draft = the multi-turn cart. `finalize_bill` is the only code path that touches stock. |
 | khata | `create_khata_customer`, `charge_to_khata`, `record_khata_payment`, `get_khata_balance`, `list_khata_customers_with_balance` | Append-only ledger; balance is always `SUM(amount)`. |
-| analytics | `get_daily_close`, `get_sales_summary`, `get_gst_collected` | IST-aware date windows over immutable bill snapshots. |
+| analytics | `get_daily_close`, `get_sales_summary`, `get_gst_collected`, `get_reorder_recommendations` | IST-aware date windows over immutable bill snapshots. `get_reorder_recommendations` is the sales-velocity stretch (below). |
+| khata (reporting) | `get_khata_aging` | FIFO debt aging in 0-15 / 16-30 / 31+ buckets — the reminders stretch (below). |
 | documents | `generate_invoice_pdf`, `generate_analysis_deck` | Always rendered from live DB data at request time. |
 | memory | `get_shop_preference`, `set_shop_preference` | Durable, keyed by `shop_id` — never by conversation. |
 
@@ -131,6 +132,25 @@ UPI" applies in a brand-new `/new` chat without being repeated. Saving a
 preference is the model recognizing standing-preference language and calling
 `set_shop_preference` — no phrase matching anywhere.
 
+## Stretch goals implemented (§7)
+
+Two low-risk, read-only additions that reuse data the store already records:
+
+- **Reorder from sales velocity** — `get_reorder_recommendations` computes each
+  SKU's daily sell-rate from `stock_movements` over a trailing window and the
+  days of stock left, flags anything running out within the horizon (or below
+  reorder level), and suggests an order quantity + cost. "What should I
+  restock?" now gets a data-backed answer.
+- **Khata debt aging + reminders** — `get_khata_aging` ages each customer's
+  outstanding balance by their oldest *unsettled* charge (FIFO — payments clear
+  the oldest charges first), bucketed 0-15 / 16-30 / 31+ days. The agent turns
+  that into polite reminder messages on request.
+
+Deliberately **not** attempted: FEFO/expiry tracking, voice orders, barcode —
+these need new schema or new I/O surfaces, and the brief warns a shaky stretch
+on top of the core is worse than none. The core nine hard parts and eight
+deliverables came first.
+
 ## Design calls the brief left open
 
 - **`payment_mode: "khata"` on finalize** charges the customer's ledger in
@@ -190,4 +210,6 @@ Render/Heroku-style worker dynos as an alternative.
   bundled Unicode TTF is a cosmetic follow-up.
 - Conversation context is in-process; a bot restart starts a fresh session
   (durable books + preferences are unaffected, and the open cart is
-  rediscoverable via `get_open_draft_bill`).
+  rediscoverable via `get_open_draft_bill`). Idle sessions are evicted after
+  an hour (configurable) so a long-lived deployment doesn't accumulate agent
+  subprocesses.
